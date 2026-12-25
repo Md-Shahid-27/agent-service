@@ -45,6 +45,7 @@ def graph(
     complete: Complete,
     *,
     max_steps: int | None = None,
+    max_tool_calls: int | None = None,
     output_limit: int | None = None,
 ) -> CompiledStateGraph:
     """Bind one session and model client to the plan → execute loop."""
@@ -54,8 +55,10 @@ def graph(
         if max_steps is not None and state["steps"] >= max_steps:
             raise RuntimeError("Agent step budget exhausted")
         # A registry entry may have been added or disabled since the last step.
-        listing = await session.list_tools()
-        available = {tool.name: _function_spec(tool) for tool in listing.tools}
+        available = {}
+        if max_tool_calls is None or state["steps"] < max_tool_calls:
+            listing = await session.list_tools()
+            available = {tool.name: _function_spec(tool) for tool in listing.tools}
         reply = await complete(state["messages"], list(available.values()))
         call = select_call(reply.get("tool_calls") or [], available.keys())
         if call is None:
@@ -72,6 +75,9 @@ def graph(
         call = state.get("pending")
         if call is None:
             raise RuntimeError("Execution requires a pending tool call")
+
+        if max_tool_calls is not None and state["steps"] > max_tool_calls:
+            raise RuntimeError("Tool call budget exhausted")
 
         function = call["function"]
         arguments = parse_arguments(function["arguments"])

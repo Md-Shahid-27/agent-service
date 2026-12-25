@@ -1,18 +1,20 @@
 """Model execution accepts a published revision reference, never provider overrides."""
 
 import json
+from contextlib import AsyncExitStack
 
 import grpc
 from openai import AsyncOpenAI
 
 from runtime.agent.registry import get_published_version
+from runtime.transport.correlation import job_scope
 from runtime.transport.grpc_local import message, serve
-from settings import model_options
+from settings import provider_options
 
 
 class ModelService:
-    def __init__(self, provider: AsyncOpenAI, token_ceiling: int):
-        self.provider = provider
+    def __init__(self, provider: AsyncOpenAI | dict[str, AsyncOpenAI], token_ceiling: int):
+        self.providers = provider if isinstance(provider, dict) else {"": provider}
         self.token_ceiling = token_ceiling
 
     async def complete(self, request, context):
@@ -28,12 +30,16 @@ class ModelService:
         ):
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid agent revision")
         try:
-            revision = await get_published_version(request["agent_id"], int(version))
+            with job_scope(context.invocation_metadata()):
+                revision = await get_published_version(request["agent_id"], int(version))
         except (ValueError, grpc.RpcError):
             await context.abort(
                 grpc.StatusCode.FAILED_PRECONDITION, "Published revision unavailable"
             )
         cfg = revision.config
+        provider = self.providers.get(cfg.provider)
+        if provider is None:
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, "Provider unavailable")
         options = {
             "model": cfg.model,
             "max_completion_tokens": min(cfg.max_completion_tokens, self.token_ceiling),
@@ -45,7 +51,7 @@ class ModelService:
             tools = json.loads(request["tools"])
             if tools:
                 options.update(tools=tools, parallel_tool_calls=False)
-            result = await self.provider.chat.completions.create(
+            result = await provider.chat.completions.create(
                 messages=json.loads(request["messages"]), **options
             )
             reply = result.choices[0].message
@@ -55,7 +61,11 @@ class ModelService:
 
 
 async def main() -> None:
-    options, token_ceiling = model_options()
-    async with AsyncOpenAI(**options) as provider:
-        service = ModelService(provider, token_ceiling)
+    profiles, token_ceiling = provider_options()
+    async with AsyncExitStack() as stack:
+        providers = {
+            name: await stack.enter_async_context(AsyncOpenAI(**options))
+            for name, options in profiles.items()
+        }
+        service = ModelService(providers, token_ceiling)
         await serve("Model", {"Complete": service.complete})

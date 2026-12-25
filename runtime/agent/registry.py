@@ -2,6 +2,7 @@
 
 from registry_api.registry_pb2 import ResolveRequest, Revision
 from registry_api.registry_pb2_grpc import AgentRegistryStub
+from runtime.transport.correlation import job_metadata
 from runtime.transport.grpc_local import channel
 
 
@@ -28,7 +29,7 @@ async def _resolve(selector: ResolveRequest) -> Revision:
     """Verify explicit pins at the trust boundary before model or tool execution."""
     async with channel("Agent_Registry") as connection:
         stub = AgentRegistryStub(connection)
-        revision = published(await stub.ResolveAgent(selector, timeout=5))
+        revision = published(await stub.ResolveAgent(selector, timeout=5, metadata=job_metadata()))
     if selector.agent_id and revision.agent_id != selector.agent_id:
         raise ValueError("Registry returned a different agent")
     if selector.version and revision.version != selector.version:

@@ -74,3 +74,18 @@ class OrchestrationTests(unittest.IsolatedAsyncioTestCase):
             await self.workflow.ainvoke({"messages": [], "steps": 100})
         self.session.list_tools.assert_not_awaited()
         self.complete.assert_not_awaited()
+
+    async def test_tool_budget_allows_final_answer_and_rejects_extra_call(self):
+        self.session.list_tools.return_value = listing("read_health")
+        self.session.call_tool.return_value = CallToolResult(content=[], isError=True)
+        workflow = graph(self.session, self.complete, max_tool_calls=1)
+        self.complete.side_effect = [request("read_health"), {"content": "done"}]
+        result = await workflow.ainvoke({"messages": [], "steps": 0})
+        self.assertEqual(result["answer"], "done")
+        self.assertEqual(self.complete.await_args.args[1], [])
+        self.session.call_tool.assert_awaited_once()
+        self.session.list_tools.assert_awaited_once()
+        self.complete.side_effect = [request("read_health")]
+        with self.assertRaises(ValueError):
+            await workflow.ainvoke({"messages": [], "steps": 1})
+        self.session.call_tool.assert_awaited_once()

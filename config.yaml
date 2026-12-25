@@ -1,5 +1,7 @@
 # Process environment variables override these defaults.
 model:
+  ENABLE_DEFAULT_PROVIDER: true
+  MODEL_PROVIDERS: []
   OPENAI_BASE_URL: https://api.openai.com/v1
   OPENAI_API_KEY_ENV: OPENAI_API_KEY
   OPENAI_TIMEOUT: 25

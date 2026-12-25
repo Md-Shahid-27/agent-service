@@ -1,9 +1,10 @@
 """Types and constraints for each section of config.yaml."""
 
+import json
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, field_validator, model_validator
 
 Text = Annotated[str, Field(min_length=1)]
 Seconds = Annotated[int, Field(ge=1, le=3600)]
@@ -19,12 +20,34 @@ class Section(BaseModel):
     )
 
 
+class Provider(Section):
+    name: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,62}$")
+    base_url: Text
+    api_key_env: str = Field(pattern=r"^[a-zA-Z_][a-zA-Z0-9_]*$")
+
+
 class Model(Section):
     OPENAI_BASE_URL: Text
     OPENAI_API_KEY_ENV: str = Field(pattern=r"^[a-zA-Z_][a-zA-Z0-9_]*$")
+    ENABLE_DEFAULT_PROVIDER: bool = True
+    MODEL_PROVIDERS: tuple[Provider, ...] = Field(default=(), max_length=32)
     OPENAI_TIMEOUT: Seconds
     OPENAI_MAX_RETRIES: int = Field(ge=0, le=5)
     OPENAI_MAX_COMPLETION_TOKENS: int = Field(ge=1, le=1000000)
+
+    @field_validator("MODEL_PROVIDERS", mode="before")
+    @classmethod
+    def parse_profiles(cls, value):
+        return json.loads(value) if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def validate_profiles(self):
+        names = {p.name for p in self.MODEL_PROVIDERS}
+        if len(names) != len(self.MODEL_PROVIDERS):
+            raise ValueError("Duplicate provider name")
+        if not names and not self.ENABLE_DEFAULT_PROVIDER:
+            raise ValueError("Configure at least one provider")
+        return self
 
 
 class Agent(Section):

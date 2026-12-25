@@ -81,3 +81,38 @@ app.run(transport="stdio")
     def test_disallow_plaintext_remote(self):
         with self.assertRaises(ValueError):
             Endpoint(name="remote", url="http://example.org/mcp", allow=["*"])
+
+    async def test_sandbox_disabled_skips_unclassified_and_sandbox_servers(self):
+        from contextlib import asynccontextmanager
+
+        endpoints = (
+            Endpoint(
+                name="workspace",
+                url="https://sandbox.example/mcp",
+                allow=["*"],
+                sandbox_capable=True,
+            ),
+            Endpoint(name="legacy", url="https://legacy.example/mcp", allow=["*"]),
+            Endpoint(
+                name="read", url="https://read.example/mcp", allow=["search"], sandbox_capable=False
+            ),
+        )
+        connected = []
+
+        @asynccontextmanager
+        async def fake_connect(endpoint):
+            connected.append(endpoint.name)
+            session = AsyncMock()
+            session.list_tools.return_value = page("search")
+            yield session
+
+        access = {s.name: {"search"} for s in endpoints}
+        with (
+            patch("runtime.agent.mcp.load_servers", return_value=endpoints),
+            patch("runtime.agent.mcp.connect", fake_connect),
+        ):
+            async with open_tools(access, disable_sandbox=True) as pool:
+                self.assertEqual(connected, ["read"])
+                self.assertEqual(
+                    [t.name for t in (await pool.list_tools()).tools], ["read__search"]
+                )
