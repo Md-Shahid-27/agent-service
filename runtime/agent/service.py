@@ -17,15 +17,15 @@ class AgentService:
         try:
             task = validate_task(dict(request).get("task"))
             revision = await resolve(dict(request))
+            if len(task) > revision.config.max_task_chars:
+                raise ValueError("Task exceeds agent limit")
         except grpc.aio.AioRpcError as error:
             await context.abort(error.code(), "Registry selection failed")
         except ValueError:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid task")
         try:
             answer = await run_session(task, self.model, revision)
-            if revision is not None:
-                return message(answer=answer, agent_id=revision.agent_id, version=revision.version)
-            return message(answer=answer)
+            return message(answer=answer, agent_id=revision.agent_id, version=revision.version)
         except Exception:
             await context.abort(grpc.StatusCode.UNAVAILABLE, "Agent session failed")
 

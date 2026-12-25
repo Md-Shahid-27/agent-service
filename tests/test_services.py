@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import grpc
 
+from registry_api.registry_pb2 import Configuration, Revision
 from runtime.agent.service import AgentService
 from runtime.model.service import ModelService
 from runtime.transport.grpc_local import message
@@ -14,6 +15,17 @@ from runtime.transport.grpc_local import message
 
 class Aborted(Exception):
     """Abort a fake RPC in the same way as a real gRPC context."""
+
+
+def selected():
+    return Revision(
+        agent_id="ops",
+        version=3,
+        status=Revision.PUBLISHED,
+        config=Configuration(
+            model="example", temperature=0, top_p=0.8, seed=0, max_completion_tokens=123
+        ),
+    )
 
 
 class ServiceTests(unittest.IsolatedAsyncioTestCase):
@@ -31,13 +43,21 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         reply.model_dump_json.return_value = '{"content":"ok"}'
         create = AsyncMock(return_value=SimpleNamespace(choices=[SimpleNamespace(message=reply)]))
         provider.chat.completions.create = create
-        model = ModelService(provider, {"model": "example", "max_completion_tokens": 123})
+        model = ModelService(provider, 512)
         messages = [{"role": "user", "content": "hello"}]
-        result = await model.complete(message(messages=json.dumps(messages), tools="[]"), Mock())
+        with patch("runtime.model.service.get_published_version", return_value=selected()) as load:
+            result = await model.complete(
+                message(agent_id="ops", version=3, messages=json.dumps(messages), tools="[]"),
+                Mock(),
+            )
+            load.assert_awaited_once_with("ops", 3)
         self.assertEqual(json.loads(result["reply"]), {"content": "ok"})
         create.assert_awaited_once_with(
             model="example",
             max_completion_tokens=123,
+            temperature=0,
+            seed=0,
+            top_p=0.8,
             messages=messages,
         )
 
@@ -45,6 +65,11 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         provider = Mock()
         provider.chat.completions.create = AsyncMock(side_effect=ValueError("private details"))
         context = Mock(abort=AsyncMock(side_effect=Aborted))
-        with self.assertRaises(Aborted):
-            await ModelService(provider, {}).complete(message(messages="[]", tools="[]"), context)
+        with (
+            patch("runtime.model.service.get_published_version", return_value=selected()),
+            self.assertRaises(Aborted),
+        ):
+            await ModelService(provider, 512).complete(
+                message(agent_id="ops", version=3, messages="[]", tools="[]"), context
+            )
         context.abort.assert_awaited_once_with(grpc.StatusCode.UNAVAILABLE, "Model request failed")

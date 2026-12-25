@@ -2,10 +2,11 @@ syntax = "proto3";
 package phase;
 import "google/protobuf/struct.proto";
 service Agent {
-  // Request: task and optionally one of system or agent_id.
-  // Response: answer, with agent_id and version when selected.
+  // Request: task and exactly one of system or agent_id.
+  // Response: answer, with agent_id and version.
   rpc Run(google.protobuf.Struct) returns (google.protobuf.Struct);
 }
 service Model {
+  // Requires agent_id, version and JSON strings messages and tools.
   rpc Complete(google.protobuf.Struct) returns (google.protobuf.Struct);
 }

@@ -16,6 +16,10 @@ def cli() -> None:
     selector.add_argument("--system")
     selector.add_argument("--agent-id")
     args = parser.parse_args()
+    if args.serve and (args.system or args.agent_id):
+        parser.error("Selectors are only for submitting a job")
+    if not args.serve and not (args.system or args.agent_id):
+        parser.error("Provide --system or --agent-id")
     if args.serve:
         from runtime.agent.service import main
 

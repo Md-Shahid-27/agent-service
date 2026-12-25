@@ -83,8 +83,6 @@ def model_options():
     secret = os.environ.get(cfg.OPENAI_API_KEY_ENV, local.get(cfg.OPENAI_API_KEY_ENV))
     if not secret or not secret.strip():
         raise ValueError(f"Missing model credential {cfg.OPENAI_API_KEY_ENV}")
-    if not cfg.OPENAI_MODEL:
-        raise ValueError("Missing OPENAI_MODEL")
     parsed = urlsplit(cfg.OPENAI_BASE_URL)
     loopback = parsed.hostname in {"localhost", "127.0.0.1", "::1"}
     if (
@@ -101,9 +99,7 @@ def model_options():
         timeout=cfg.OPENAI_TIMEOUT,
         max_retries=cfg.OPENAI_MAX_RETRIES,
     )
-    return provider, dict(
-        model=cfg.OPENAI_MODEL, max_completion_tokens=cfg.OPENAI_MAX_COMPLETION_TOKENS
-    )
+    return provider, cfg.OPENAI_MAX_COMPLETION_TOKENS
 
 
 if __name__ == "__main__":

@@ -20,8 +20,6 @@ class Section(BaseModel):
 
 
 class Model(Section):
-    OPENAI_ALLOWED_MODELS: str = ""
-    OPENAI_MODEL: str
     OPENAI_BASE_URL: Text
     OPENAI_API_KEY_ENV: str = Field(pattern=r"^[a-zA-Z_][a-zA-Z0-9_]*$")
     OPENAI_TIMEOUT: Seconds
@@ -30,12 +28,10 @@ class Model(Section):
 
 
 class Agent(Section):
-    REQUIRE_REGISTRY: bool = False
     AGENT_MAX_STEPS: int = Field(ge=1, le=100)
     AGENT_TIMEOUT: Seconds
     AGENT_MAX_TASK_CHARS: int = Field(ge=1, le=1000000)
     AGENT_TOOL_OUTPUT_CHARS: int = Field(ge=1, le=65536)
-    AGENT_SYSTEM_PROMPT: Text
 
 
 class Services(Section):
@@ -64,7 +60,6 @@ class Legacy(Section):
     DOCKER_CPUS: float = Field(gt=0)
     DOCKER_WORK_MIB: PositiveInt
     DOCKER_TIMEOUT: Seconds
-    LEGACY_SYSTEM_PROMPT: Text
 
 
 class Mcp(Section):

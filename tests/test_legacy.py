@@ -30,15 +30,13 @@ class LegacyTests(unittest.IsolatedAsyncioTestCase):
         name = params.args[params.args.index("--name") + 1]
         self.assertEqual(cleanup.call_args.args[0], ["docker", "rm", "-f", name])
 
-    async def test_explicit_guest_skips_docker(self):
-        with (
-            patch.dict(os.environ, FIRECRACKER_VSOCK="/tmp/guest.sock"),
-            patch("runtime.legacy.agent.solve", return_value="done") as solve,
-            patch("runtime.legacy.agent.file_session") as docker_session,
-        ):
-            self.assertEqual(await agent.run("task"), "done")
-            solve.assert_awaited_once_with(None, "task", "/tmp/guest.sock")
-            docker_session.assert_not_called()
+    async def test_legacy_cannot_bypass_registry(self):
+        with patch.dict(os.environ, FIRECRACKER_VSOCK="/tmp/guest.sock"):
+            with self.assertRaises(ValueError):
+                await agent.run("task")
+            with patch("runtime.legacy.agent.submit", return_value="done") as submit:
+                self.assertEqual(await agent.run("task", system="billing"), "done")
+                submit.assert_awaited_once_with("task", system="billing")
 
     async def test_smoke_check_requires_denial_of_absolute_paths(self):
         for denied in (True, False):
@@ -51,7 +49,7 @@ class LegacyTests(unittest.IsolatedAsyncioTestCase):
                     CallToolResult(content=[], isError=denied),
                 ]
                 if denied:
-                    self.assertEqual(await agent.solve(session, None), "Smoke test passed")
+                    self.assertEqual(await docker.smoke_test(session), "Smoke test passed")
                 else:
                     with self.assertRaisesRegex(RuntimeError, "Absolute path"):
-                        await agent.solve(session, None)
+                        await docker.smoke_test(session)

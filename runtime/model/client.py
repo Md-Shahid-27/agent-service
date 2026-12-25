@@ -15,11 +15,10 @@ class ModelClient:
         self._timeout = get_settings().agent.AGENT_TIMEOUT
 
     async def complete(
-        self, messages: list[dict], tools: list[dict], *, model: str = ""
+        self, messages: list[dict], tools: list[dict], *, agent_id: str, version: int
     ) -> dict[str, Any]:
         request = message(messages=json.dumps(messages), tools=json.dumps(tools))
-        if model:
-            request["model"] = model
+        request.update({"agent_id": agent_id, "version": version})
         response = await self._infer(request, timeout=self._timeout)
         return json.loads(response["reply"])
 

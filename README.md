@@ -13,16 +13,26 @@ python3 -m venv .venv
 .venv/bin/python -m unittest -v
 ```
 
-1. Configure [MCP clients](MCP.md) in [mcp_servers.yaml](mcp_servers.yaml). For the default workspace, start the separate MCP service and supply its MCP_TOKEN to the agent process. For other tools, replace the workspace entry.
-2. Start `.venv/bin/python model.py` with OPENAI_MODEL and OPENAI_API_KEY.
-3. Start `.venv/bin/python -m runtime --serve` with the required MCP credentials in another terminal.
-4. Submit a task from a third terminal.
+## Run a published agent
+
+1. Start the [agent registry](https://github.com/Md-Shahid-27/agent-registry) and follow its create and publish examples. Select a model supported by your provider. Optionally pin a system to that version.
+2. Set AGENT_REGISTRY_SOCKET to the registry's absolute socket path for **both** the model and agent processes. With sibling checkouts, use `export AGENT_REGISTRY_SOCKET="$(cd ../agent-registry && pwd)/run/agent-registry.sock"` in each terminal.
+3. Start `.venv/bin/python model.py` with OPENAI_API_KEY. For local development, copy .env.example to .env and keep it private.
+4. Configure trusted [MCP connections](MCP.md) for any tools the agent uses. Start `.venv/bin/python -m runtime --serve` in another terminal with those credentials.
+5. Submit a job with exactly one selector.
 
 ```sh
-echo 'Get checkout health.' | .venv/bin/python -m runtime
+echo 'Check checkout health' | .venv/bin/python -m runtime --system billing
+echo 'Check checkout health' | .venv/bin/python -m runtime --agent-id ops
 ```
 
-The original `python phase1.py --serve` and `python phase1.py` commands remain available. Model and agent communicate via [local gRPC](agent.proto). Keep the socket directory private. This prototype assumes a single trusted user.
+The [phase.Agent/Run RPC](agent.proto) accepts a Struct containing task and either system or agent_id. It returns answer, agent_id and version. An agent ID selects the latest published revision. A system selects its pinned version. The model process fetches that exact published version for every completion. No run accepts model or prompt overrides. If the registry is unavailable, the job fails.
+
+## Deployment settings
+
+[config.yaml](config.yaml) holds transport settings and hard ceilings. The registry supplies model selection, prompt, sampling, agent budgets and tool grants. Local credentials, allowed endpoints and service safety ceilings remain deployment controls. This prototype assumes one trusted user with private sockets.
+
+Remove REQUIRE_REGISTRY, OPENAI_MODEL, OPENAI_ALLOWED_MODELS, AGENT_SYSTEM_PROMPT and LEGACY_SYSTEM_PROMPT from any old override YAML. Configure allowed model IDs in AGENT_MODELS on the registry. Old revisions missing the new required settings must be updated and published again. The generated [registry contract](registry_api/registry.proto) is vendored from the registry repo.
 
 ## Code map
 
@@ -33,51 +43,4 @@ The original `python phase1.py --serve` and `python phase1.py` commands remain a
 | Planning and execution | [workflow](runtime/orchestration/workflow.py) |
 | Task and model-call validation | [guardrails](runtime/guardrails/) |
 | Provider credentials and requests | [model](runtime/model/) |
-| Legacy standalone demo | [LEGACY.md](LEGACY.md) |
-
-## Configuration
-
-Edit [config.yaml](config.yaml) for shared defaults. Set AGENT_CONFIG to a YAML override. Uppercase environment variables override individual values. The agent reads the MCP server list on every job. Restart affected processes after changing the main YAML. The sandbox and legacy sections here apply only to the older standalone demo. Configure the workspace VM and tool policies inside the independent MCP service.
-
-For local model setup, copy the example once and edit the private file.
-
-```sh
-umask 077
-cp -n .env.example .env
-chmod 600 .env
-```
-
-Fill in OPENAI_MODEL and OPENAI_API_KEY. Only model.py and the standalone legacy agent.py read model settings from .env. The default location is beside the selected YAML file. MODEL_ENV_FILE can point to a separate private file. Model settings take precedence in this order.
-
-1. Process environment
-2. Model .env file
-3. AGENT_CONFIG overrides
-4. Bundled config.yaml
-
-Keep secrets out of YAML. OPENAI_API_KEY_ENV names the variable containing the credential. Use a dedicated credential for each trusted endpoint because the configured base URL receives prompts and authorization headers. Only loopback URLs can use plain HTTP. The endpoint must support OpenAI Chat Completions with tools and max_completion_tokens. The overall job timeout caps API retries and VM boot time. Service sockets, databases and VM settings use YAML or process environment only.
-
-
-## Registry-backed runs
-
-Agent Services by Shahid and Suresh
-
-The [agent registry](https://github.com/Md-Shahid-27/agent-registry) owns CreateAgent, DraftAgent, PublishAgent and system bindings. After creating the sample ops agent and billing selection, set AGENT_REGISTRY_SOCKET in the **agent server** environment to the absolute socket created by that repository. The default is run/agent-registry.sock relative to this working directory.
-
-```sh
-export AGENT_REGISTRY_SOCKET="$(cd ../agent-registry && pwd)/run/agent-registry.sock"
-export REQUIRE_REGISTRY=true
-.venv/bin/python -m runtime --serve
-```
-
-In another terminal, choose one selector.
-
-```sh
-echo 'Check checkout health' | .venv/bin/python -m runtime --system billing
-echo 'Check checkout health' | .venv/bin/python -m runtime --agent-id ops
-```
-
-The [phase.Agent/Run API](agent.proto) accepts protobuf Struct requests such as `{"task":"Check checkout","system":"billing"}` or `{"task":"Check checkout","agent_id":"ops"}`. The RPC returns answer, agent_id and version for a selected profile. The CLI prints the answer. Resolution occurs once per run. New drafts do not change active jobs. The registry API contract is vendored in [registry_api](registry_api/registry.proto).
-
-The default REQUIRE_REGISTRY=false preserves task-only requests with local YAML policy. Set it to true when callers must select a published configuration. Invalid or unresolved selectors never fall back to the local policy. This single-user prototype does not authorize different callers for different systems.
-
-The deployment prompt is retained alongside the selected prompt. The local budget caps apply even when a profile requests higher limits. Only the configured default model and any names explicitly listed in OPENAI_ALLOWED_MODELS (comma-separated in config.yaml or the model process environment) are available. Access is checked against [mcp_servers.yaml](mcp_servers.yaml). Empty access skips all MCP connections. Model keys stay in the model process.
+| Legacy CLI and Docker smoke check | [LEGACY.md](LEGACY.md) |

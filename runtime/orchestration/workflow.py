@@ -41,7 +41,11 @@ class ToolSession(Protocol):
 
 
 def graph(
-    session: ToolSession, complete: Complete, *, max_steps: int | None = None
+    session: ToolSession,
+    complete: Complete,
+    *,
+    max_steps: int | None = None,
+    output_limit: int | None = None,
 ) -> CompiledStateGraph:
     """Bind one session and model client to the plan → execute loop."""
 
@@ -83,7 +87,7 @@ def graph(
         tool_message = {
             "role": "tool",
             "tool_call_id": call["id"],
-            "content": limit_output(output),
+            "content": limit_output(output[:output_limit]),
         }
         return {"pending": None, "messages": [*state["messages"], tool_message]}
 

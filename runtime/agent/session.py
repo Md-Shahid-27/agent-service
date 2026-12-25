@@ -1,33 +1,29 @@
-"""Bind a job to one immutable configuration and enforce local ceilings."""
+"""Execute one published revision within deployment safety ceilings."""
 
 import asyncio
 from functools import partial
 
 from registry_api.registry_pb2 import Revision
 from runtime.agent.mcp import open_tools
+from runtime.agent.registry import published
 from runtime.model.client import ModelClient
 from runtime.orchestration import graph
 from settings import get_settings
 
 
-async def run_session(task: str, model: ModelClient, revision: Revision | None = None) -> str:
+async def run_session(task: str, model: ModelClient, revision: Revision) -> str:
+    cfg = published(revision).config
     policy = get_settings().agent
-    timeout = policy.AGENT_TIMEOUT
-    steps = policy.AGENT_MAX_STEPS
-    messages = [{"role": "system", "content": policy.AGENT_SYSTEM_PROMPT}]
-    access = None
-    complete = model.complete
-    if revision is not None:
-        cfg = revision.config
-        timeout = min(timeout, cfg.timeout_seconds or timeout)
-        steps = min(steps, cfg.max_steps or steps)
-        messages.append({"role": "system", "content": cfg.system_prompt})
-        access = {rule.server: set(rule.tools) for rule in cfg.access}
-        if cfg.model:
-            complete = partial(model.complete, model=cfg.model)
-    messages.append({"role": "user", "content": task})
+    timeout = min(policy.AGENT_TIMEOUT, cfg.timeout_seconds)
+    steps = min(policy.AGENT_MAX_STEPS, cfg.max_steps)
+    messages = [
+        {"role": "system", "content": cfg.system_prompt},
+        {"role": "user", "content": task},
+    ]
+    access = {rule.server: set(rule.tools) for rule in cfg.access}
+    complete = partial(model.complete, agent_id=revision.agent_id, version=revision.version)
     async with asyncio.timeout(timeout), open_tools(access) as tools:
-        workflow = graph(tools, complete, max_steps=steps)
+        workflow = graph(tools, complete, max_steps=steps, output_limit=cfg.tool_output_chars)
         result = await workflow.ainvoke(
             {"messages": messages, "steps": 0}, config={"recursion_limit": 2 * steps + 3}
         )

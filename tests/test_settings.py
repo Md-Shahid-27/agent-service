@@ -12,21 +12,21 @@ class Configuration(unittest.TestCase):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.dict(os.environ, {}, clear=True))
         self.enterContext(patch.object(settings, "CONFIG", folder / "config.yaml"))
-        settings.CONFIG.write_text("model:\n  OPENAI_MODEL: from-yaml\n  OPENAI_TIMEOUT: 12\n")
+        settings.CONFIG.write_text("model:\n  OPENAI_TIMEOUT: 12\n")
         settings.defaults.cache_clear()
         self.addCleanup(settings.defaults.cache_clear)
         self.env = folder / ".env"
 
     def test_priority(self):
-        self.env.write_text("OPENAI_API_KEY=example\nOPENAI_MODEL=from-file\n")
-        provider, request = settings.model_options()
-        self.assertEqual(request["model"], "from-file")
-        self.assertEqual(provider["timeout"], 12)
+        self.env.write_text("OPENAI_API_KEY=example\nOPENAI_TIMEOUT=14\n")
+        provider, ceiling = settings.model_options()
+        self.assertEqual(ceiling, 2048)
+        self.assertEqual(provider["timeout"], 14)
         self.assertEqual(provider["max_retries"], 0)
         self.assertNotIn("OPENAI_API_KEY", os.environ)
-        os.environ.update(OPENAI_MODEL="from-process", OPENAI_API_KEY="override")
-        provider, request = settings.model_options()
-        self.assertEqual(request["model"], "from-process")
+        os.environ.update(OPENAI_TIMEOUT="17", OPENAI_API_KEY="override")
+        provider, ceiling = settings.model_options()
+        self.assertEqual(provider["timeout"], 17)
         self.assertEqual(provider["api_key"], "override")
 
     def test_validation(self):
@@ -40,7 +40,7 @@ class Configuration(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "HTTPS"):
             settings.model_options()
         os.environ["OPENAI_BASE_URL"] = "http://localhost:8000/v1"
-        self.assertEqual(settings.model_options()[1]["model"], "from-yaml")
+        self.assertEqual(settings.model_options()[0]["timeout"], 12)
         os.environ["OPENAI_MAX_COMPLETION_TOKENS"] = "0"
         with self.assertRaisesRegex(ValueError, "OPENAI_MAX_COMPLETION_TOKENS"):
             settings.model_options()
