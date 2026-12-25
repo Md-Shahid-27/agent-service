@@ -1,0 +1,9 @@
+mcp>=1.30,<2
+openai>=2,<3
+langgraph>=1,<2
+grpcio>=1.86.1,<2
+protobuf>=7.35.1,<8
+PyYAML>=6,<7
+python-dotenv>=1,<2
+pydantic>=2.11,<3
+httpx>=0.28,<1

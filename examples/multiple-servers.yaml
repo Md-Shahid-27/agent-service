@@ -1,0 +1,17 @@
+servers:
+  - name: workspace
+    url: http://127.0.0.1:8765/mcp
+    token_env: MCP_TOKEN
+    prefix: ""
+    allow: ["*"]
+
+  - name: docs
+    url: https://docs.example.org/mcp
+    token_env: DOCS_MCP_TOKEN
+    allow: [search, get_page]
+
+  - name: reports
+    command: /absolute/path/to/python
+    args: [/absolute/path/to/reports_server.py]
+    pass_env: [REPORTS_API_KEY]
+    allow: [list_reports]
