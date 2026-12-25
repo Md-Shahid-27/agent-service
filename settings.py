@@ -1,4 +1,4 @@
-"""Typed host settings. Only model_options reads credentials or .env."""
+"""Typed host settings. Only model process helpers read credentials or .env."""
 
 import os
 from functools import lru_cache
@@ -31,6 +31,7 @@ __all__ = [
     "defaults",
     "get_settings",
     "model_options",
+    "provider_options",
 ]
 
 ROOT = Path(__file__).resolve().parent
@@ -73,17 +74,8 @@ def get_settings() -> Settings:
     return _merge(base, overrides) if overrides else base
 
 
-def model_options():
-    from dotenv import dotenv_values
-
-    local = dotenv_values(os.getenv("MODEL_ENV_FILE", CONFIG.with_name(".env")), interpolate=False)
-    cfg = Model.model_validate(
-        {k: os.environ.get(k, local.get(k, v)) for k, v in defaults().model.model_dump().items()}
-    )
-    secret = os.environ.get(cfg.OPENAI_API_KEY_ENV, local.get(cfg.OPENAI_API_KEY_ENV))
-    if not secret or not secret.strip():
-        raise ValueError(f"Missing model credential {cfg.OPENAI_API_KEY_ENV}")
-    parsed = urlsplit(cfg.OPENAI_BASE_URL)
+def _endpoint_options(cfg: Model, local: dict, url: str, key_env: str) -> dict:
+    parsed = urlsplit(url)
     loopback = parsed.hostname in {"localhost", "127.0.0.1", "::1"}
     if (
         not parsed.hostname
@@ -92,14 +84,41 @@ def model_options():
         or parsed.fragment
         or not (parsed.scheme == "https" or (loopback and parsed.scheme == "http"))
     ):
-        raise ValueError("Use HTTPS or a loopback HTTP endpoint for OPENAI_BASE_URL")
-    provider = dict(
+        raise ValueError("Use HTTPS or a loopback HTTP endpoint for provider base URL")
+    secret = os.environ.get(key_env, local.get(key_env))
+    if not secret or not secret.strip():
+        raise ValueError(f"Missing model credential {key_env}")
+    return dict(
         api_key=secret.strip(),
-        base_url=cfg.OPENAI_BASE_URL,
+        base_url=url,
         timeout=cfg.OPENAI_TIMEOUT,
         max_retries=cfg.OPENAI_MAX_RETRIES,
     )
-    return provider, cfg.OPENAI_MAX_COMPLETION_TOKENS
+
+
+def provider_options() -> tuple[dict[str, dict], int]:
+    """Resolve trusted provider endpoints once at model worker startup."""
+    from dotenv import dotenv_values
+
+    local = dotenv_values(os.getenv("MODEL_ENV_FILE", CONFIG.with_name(".env")), interpolate=False)
+    cfg = Model.model_validate(
+        {k: os.environ.get(k, local.get(k, v)) for k, v in defaults().model.model_dump().items()}
+    )
+    profiles = {
+        p.name: _endpoint_options(cfg, local, p.base_url, p.api_key_env)
+        for p in cfg.MODEL_PROVIDERS
+    }
+    if cfg.ENABLE_DEFAULT_PROVIDER:
+        profiles[""] = _endpoint_options(cfg, local, cfg.OPENAI_BASE_URL, cfg.OPENAI_API_KEY_ENV)
+    return profiles, cfg.OPENAI_MAX_COMPLETION_TOKENS
+
+
+def model_options():
+    """Return the default provider for single-provider callers."""
+    profiles, ceiling = provider_options()
+    if "" not in profiles:
+        raise ValueError("Default provider is disabled")
+    return profiles[""], ceiling
 
 
 if __name__ == "__main__":

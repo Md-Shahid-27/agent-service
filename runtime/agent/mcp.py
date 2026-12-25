@@ -22,6 +22,7 @@ from settings import CONFIG, get_settings
 class Endpoint(Section):
     name: str = Field(pattern=r"^[a-z][a-z0-9_]{0,30}$")
     url: str | None = None
+    sandbox_capable: bool = True
     token_env: str | None = None
     command: str | None = None
     args: tuple[str, ...] = ()
@@ -107,6 +108,7 @@ class ToolPool:
 
     def __init__(self, sessions: list[tuple[Endpoint, ClientSession]]):
         self.sessions = sessions
+        self.calls = 0
         self.routes: dict[str, tuple[ClientSession, str]] = {}
 
     async def list_tools(self) -> ListToolsResult:
@@ -137,17 +139,22 @@ class ToolPool:
         if name not in self.routes:
             raise ValueError("Tool unavailable")
         session, original = self.routes[name]
+        self.calls += 1
         return await session.call_tool(original, arguments)
 
 
 @asynccontextmanager
-async def open_tools(access: dict[str, set[str]] | None = None) -> AsyncIterator[ToolPool]:
+async def open_tools(
+    access: dict[str, set[str]] | None = None, *, disable_sandbox: bool = False
+) -> AsyncIterator[ToolPool]:
     async with AsyncExitStack() as stack:
         sessions = []
         endpoints = load_servers() if access is None or access else ()
         if access and not access.keys() <= {endpoint.name for endpoint in endpoints}:
             raise ValueError("Unconfigured MCP server")
         for endpoint in endpoints:
+            if disable_sandbox and endpoint.sandbox_capable:
+                continue
             if access is not None:
                 selected = access.get(endpoint.name, set())
                 if not selected:

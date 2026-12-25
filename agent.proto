@@ -3,7 +3,7 @@ package phase;
 import "google/protobuf/struct.proto";
 service Agent {
   // Request: task and exactly one of system or agent_id.
-  // Response: answer, with agent_id and version.
+  // Response: answer, agent_id, version and job_id.
   rpc Run(google.protobuf.Struct) returns (google.protobuf.Struct);
 }
 service Model {

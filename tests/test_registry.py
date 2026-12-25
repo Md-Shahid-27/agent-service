@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from registry_api.registry_pb2 import Configuration, Revision
 from runtime.agent.mcp import open_tools
-from runtime.agent.registry import resolve
+from runtime.agent.registry import get_published_version, resolve
 from runtime.agent.session import run_session
 from runtime.model.service import ModelService
 from runtime.transport.grpc_local import message
@@ -17,6 +17,35 @@ class ProfileTests(unittest.IsolatedAsyncioTestCase):
                 await resolve({"task": "test"})
         with self.assertRaises(ValueError):
             await resolve({"agent_id": "a", "system": "b"})
+
+    async def test_reject_mismatched_registry_responses(self):
+        revision = Revision(
+            agent_id="ops",
+            version=4,
+            status=Revision.PUBLISHED,
+            config=Configuration(
+                model="test",
+                system_prompt="hello",
+                max_steps=1,
+                timeout_seconds=2,
+                max_completion_tokens=100,
+                max_task_chars=200,
+                tool_output_chars=100,
+            ),
+        )
+        with (
+            patch("runtime.agent.registry.channel"),
+            patch("runtime.agent.registry.AgentRegistryStub") as stub,
+        ):
+            stub.return_value.ResolveAgent = AsyncMock(return_value=revision)
+            with self.assertRaisesRegex(ValueError, "different agent"):
+                await resolve({"agent_id": "other"})
+            with self.assertRaisesRegex(ValueError, "different version"):
+                await get_published_version("ops", 3)
+            with self.assertRaisesRegex(ValueError, "explicit"):
+                await get_published_version("ops", 0)
+            self.assertEqual(await get_published_version("ops", 4), revision)
+            self.assertEqual(await resolve({"system": "billing"}), revision)
 
     async def test_no_access_has_no_tools(self):
         model = Mock(complete=AsyncMock(return_value={"content": "done"}))
@@ -91,7 +120,13 @@ class ProfileTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         registry = Mock()
-        registry.ResolveAgent = AsyncMock(return_value=revision)
+        ids = []
+
+        async def lookup(request, context):
+            ids.append(dict(context.invocation_metadata()).get("x-job-id"))
+            return revision
+
+        registry.ResolveAgent = AsyncMock(side_effect=lookup)
         server = grpc.aio.server()
         add_AgentRegistryServicer_to_server(registry, server)
         server.add_insecure_port("unix:" + folder + "/registry")
@@ -117,6 +152,8 @@ class ProfileTests(unittest.IsolatedAsyncioTestCase):
                     message(system="billing", task="hello"), Mock()
                 )
             self.assertEqual(result["answer"], "ready")
+            self.assertRegex(result["job_id"], "^[a-f0-9]{32}$")
+            self.assertEqual(ids, [result["job_id"]] * 2)
             self.assertEqual(registry.ResolveAgent.await_args_list[0].args[0].system, "billing")
             self.assertEqual(registry.ResolveAgent.await_args_list[1].args[0].version, 4)
             options = create.await_args.kwargs
@@ -128,3 +165,37 @@ class ProfileTests(unittest.IsolatedAsyncioTestCase):
         finally:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+
+    async def test_explicit_zero_tool_budget_no_io_and_private_telemetry(self):
+        import json
+
+        profile = Revision(
+            agent_id="test",
+            version=1,
+            status=Revision.PUBLISHED,
+            config=Configuration(
+                system_prompt="hidden prompt",
+                model="example",
+                max_steps=4,
+                max_task_chars=200,
+                tool_output_chars=300,
+                timeout_seconds=5,
+                max_completion_tokens=100,
+                max_tool_calls=0,
+            ),
+        )
+        profile.config.access.add(server="workspace", tools=["run_python"])
+        model = Mock(complete=AsyncMock(return_value={"content": "private result"}))
+        with (
+            patch("runtime.agent.mcp.load_servers", side_effect=AssertionError),
+            self.assertLogs("runtime.agent.session", level="INFO") as logs,
+        ):
+            await run_session("secret task", model, profile)
+        self.assertEqual(model.complete.await_args.args[1], [])
+        self.assertEqual(len(logs.records), 2)
+        event = json.loads(logs.records[-1].getMessage())
+        self.assertEqual(event["job_id"], json.loads(logs.records[0].getMessage())["job_id"])
+        self.assertEqual(event["steps"], 0)
+        self.assertEqual(event["outcome"], "ok")
+        for value in ("private result", "secret task", "hidden prompt", "run_python"):
+            self.assertNotIn(value, str(logs.output))
