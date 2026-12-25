@@ -1,6 +1,6 @@
 # Agent service
 
-A LangGraph agent with a separate model process and configurable MCP clients. The agent communicates with tools exclusively through MCP in the main workflow. The workspace MCP server, registry, SQL fixtures, Claude Code and Codex examples, and sandbox worker live in the independent mcp-service repository.
+A LangGraph agent with a separate model process and configurable MCP clients. The agent communicates with tools exclusively through MCP in the main workflow. The Go agent registry lives in agent-registry. The workspace MCP server, tool catalog, SQL fixtures, Claude Code and Codex examples, and sandbox worker live in the independent mcp-service repository.
 
 ## Setup
 
@@ -26,7 +26,7 @@ echo 'Check checkout health' | .venv/bin/python -m runtime --system billing
 echo 'Check checkout health' | .venv/bin/python -m runtime --agent-id ops
 ```
 
-The [phase.Agent/Run RPC](agent.proto) accepts a Struct containing task and either system or agent_id. It returns answer, agent_id and version. An agent ID selects the latest published revision. A system selects its pinned version. The model process fetches that exact published version for every completion. No run accepts model or prompt overrides. If the registry is unavailable, the job fails.
+The [phase.Agent/Run RPC](agent.proto) accepts a Struct containing task and either system or agent_id. It returns answer, agent_id and version. An agent ID selects the latest published revision. A system selects its pinned version. The model process fetches that exact published version for every completion and rejects mismatched agent IDs or versions. No run accepts model or prompt overrides. If the registry is unavailable, the job fails.
 
 ## Deployment settings
 
