@@ -12,3 +12,7 @@ out/
 .env.*
 !.env.example
 local.yaml
+
+# Private model worker settings
+/config.yaml
+secret.api

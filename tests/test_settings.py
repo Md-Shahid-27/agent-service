@@ -17,6 +17,17 @@ class Configuration(unittest.TestCase):
         self.addCleanup(settings.defaults.cache_clear)
         self.env = folder / ".env"
 
+    def test_fresh_checkout_uses_example(self):
+        settings.CONFIG.unlink()
+        with patch.object(settings, "LOCAL_CONFIG", settings.CONFIG):
+            self.assertEqual(settings.defaults().model.OPENAI_API_KEY_ENV, "OPENAI_API_KEY")
+
+    def test_missing_explicit_config_fails(self):
+        settings.CONFIG.unlink()
+        os.environ["AGENT_CONFIG"] = str(settings.CONFIG)
+        with self.assertRaises(FileNotFoundError):
+            settings.defaults()
+
     def test_priority(self):
         self.env.write_text("OPENAI_API_KEY=example\nOPENAI_TIMEOUT=14\n")
         provider, ceiling = settings.model_options()
