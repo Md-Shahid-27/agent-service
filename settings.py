@@ -35,13 +35,25 @@ __all__ = [
 ]
 
 ROOT = Path(__file__).resolve().parent
-CONFIG = Path(os.getenv("AGENT_CONFIG", ROOT / "config.yaml")).resolve()
+EXAMPLE_CONFIG = ROOT / "config.example.yaml"
+LOCAL_CONFIG = ROOT / "config.yaml"
+CONFIG = Path(os.getenv("AGENT_CONFIG", LOCAL_CONFIG)).resolve()
+
+
+def config_paths():
+    """Load tracked defaults, then the selected private overrides if present."""
+    yield EXAMPLE_CONFIG
+    if CONFIG == EXAMPLE_CONFIG:
+        return
+    if CONFIG == LOCAL_CONFIG and not os.getenv("AGENT_CONFIG") and not CONFIG.exists():
+        return
+    yield CONFIG
 
 
 @lru_cache
 def defaults():
     data = {}
-    for path in dict.fromkeys([ROOT / "config.yaml", CONFIG]):
+    for path in config_paths():
         with path.open(encoding="utf8") as source:
             document = yaml.safe_load(source)
         if not isinstance(document, dict):

@@ -30,7 +30,9 @@ The [phase.Agent/Run RPC](agent.proto) accepts a Struct containing task and eith
 
 ## Deployment settings
 
-[config.yaml](config.yaml) holds transport settings and hard ceilings. The registry supplies model selection, prompt, sampling, agent budgets and tool grants. Local credentials, allowed endpoints and service safety ceilings remain deployment controls. This prototype assumes one trusted user with private sockets.
+[config.example.yaml](config.example.yaml) contains the shared defaults. Copy it to `config.yaml` for local overrides, or set `AGENT_CONFIG` to another YAML path. The model worker reads the key named by `OPENAI_API_KEY_ENV` from its environment or the adjacent `.env` file. For Groq, set `OPENAI_BASE_URL` to `https://api.groq.com/openai/v1` and `OPENAI_API_KEY_ENV` to `GROQ_API_KEY`. Keep `config.yaml` and `.env` private.
+
+The registry supplies model selection, prompt, sampling, agent budgets and tool grants. Local credentials, allowed endpoints and service safety ceilings remain deployment controls. This prototype assumes one trusted user with private sockets.
 
 Remove REQUIRE_REGISTRY, OPENAI_MODEL, OPENAI_ALLOWED_MODELS, AGENT_SYSTEM_PROMPT and LEGACY_SYSTEM_PROMPT from any old override YAML. Configure allowed model IDs in AGENT_MODELS on the registry. Old revisions missing the new required settings must be updated and published again. The generated [registry contract](registry_api/registry.proto) is vendored from the registry repo.
 
